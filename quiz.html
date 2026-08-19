@@ -873,7 +873,7 @@
             <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
                 <div>
                     <h1 style="margin: 0;">🚗 NJ Driver Manual Quiz</h1>
-                    <p style="margin: 5px 0 0 0;">Practice for your driver's test with 5 comprehensive tests</p>
+                    <p style="margin: 5px 0 0 0;" id="headerSubtitle">Practice for your driver's test</p>
                 </div>
                 <div class="language-toggle">
                     <button class="lang-btn active" onclick="setLanguage('en')">English</button>
@@ -885,28 +885,7 @@
         <!-- Menu Screen -->
         <div class="menu-screen" id="menuScreen">
             <h2 id="selectTestHeading">Select a Test</h2>
-            <div class="test-grid">
-                <button class="test-button" onclick="startTest(1)">
-                    <span class="number" data-test-label="1">Test 1</span>
-                    <span data-questions-label="1">50 Questions</span>
-                </button>
-                <button class="test-button" onclick="startTest(2)">
-                    <span class="number" data-test-label="2">Test 2</span>
-                    <span data-questions-label="2">50 Questions</span>
-                </button>
-                <button class="test-button" onclick="startTest(3)">
-                    <span class="number" data-test-label="3">Test 3</span>
-                    <span data-questions-label="3">50 Questions</span>
-                </button>
-                <button class="test-button" onclick="startTest(4)">
-                    <span class="number" data-test-label="4">Test 4</span>
-                    <span data-questions-label="4">50 Questions</span>
-                </button>
-                <button class="test-button" onclick="startTest(5)">
-                    <span class="number" data-test-label="5">Test 5</span>
-                    <span data-questions-label="5">50 Questions</span>
-                </button>
-            </div>
+            <div class="test-grid" id="testGrid"></div>
         </div>
 
         <!-- Quiz Screen -->
@@ -1055,17 +1034,18 @@
         function updateLanguage() {
             // Menu screen
             document.getElementById('selectTestHeading').textContent = translate('selectTest');
-            for (let i = 1; i <= 5; i++) {
-                document.querySelector(`[data-test-label="${i}"]`).textContent = `${translate('testLabel')} ${i}`;
-                document.querySelector(`[data-questions-label="${i}"]`).textContent = `50 ${translate('questions')}`;
-            }
+            document.getElementById('headerSubtitle').textContent = currentLanguage === 'mk'
+                ? `Вежбајте за возачкиот испит — ${quizzes.length} теста, ${allQuestions.length} прашања`
+                : `Practice for your driver's test — ${quizzes.length} tests, ${allQuestions.length} questions`;
+            renderTestMenu();
 
             // Quiz screen static labels
             document.getElementById('backBtnQuiz').textContent = translate('backToMenu');
             document.getElementById('reviewBtn').textContent = translate('reviewAnswers');
 
             // Results screen static labels
-            document.getElementById('outOfLabel').textContent = `${translate('outOf')} 50`;
+            document.getElementById('outOfLabel').textContent =
+                `${translate('outOf')} ${currentTestId ? quizzes[currentTestId - 1].questions.length : QUESTIONS_PER_TEST}`;
             document.getElementById('correctAnswersLabel').textContent = translate('correctAnswers');
             document.getElementById('accuracyLabel').textContent = translate('accuracy');
             document.getElementById('reviewBtnResults').textContent = translate('reviewAnswers');
@@ -1079,7 +1059,7 @@
             document.getElementById('filterIncorrectBtn').textContent = translate('incorrectOnly');
 
             if (document.getElementById('quizScreen').classList.contains('active')) {
-                document.getElementById('testInfo').textContent = `${translate('testLabel')} ${currentTestId} - ${translate('question')} ${currentQuestionIndex + 1} ${translate('outOf')} 50`;
+                document.getElementById('testInfo').textContent = `${translate('testLabel')} ${currentTestId} - ${translate('question')} ${currentQuestionIndex + 1} ${translate('outOf')} ${quizzes[currentTestId - 1].questions.length}`;
                 displayQuestion();
             } else if (document.getElementById('resultsScreen').classList.contains('active')) {
                 updateResultsScreen();
@@ -1088,14 +1068,7 @@
             }
         }
 
-        // Quiz data - 5 tests with 50 questions each
-        const quizzes = [
-            { id: 1, name: 'Test 1', questions: generateQuestions(1) },
-            { id: 2, name: 'Test 2', questions: generateQuestions(2) },
-            { id: 3, name: 'Test 3', questions: generateQuestions(3) },
-            { id: 4, name: 'Test 4', questions: generateQuestions(4) },
-            { id: 5, name: 'Test 5', questions: generateQuestions(5) }
-        ];
+        // Quiz data is built after allQuestions and buildTests are defined, further down.
 
         let currentTestId = null;
         let currentQuestionIndex = 0;
@@ -1103,8 +1076,7 @@
         let previousScreen = null;
         let filterMode = 'all';
 
-        function generateQuestions(testNum) {
-            const allQuestions = [
+        const allQuestions = [
                 {
                     question: 'How long after moving must a motorist report a change of address to the MVC?',
                     questionMk: 'Колку време по преселувањето возачот мора да ја пријави промената на адресата во MVC?',
@@ -5193,16 +5165,58 @@
                 }
             ];
 
-                                                // Shuffle and return 50 questions with some repeats possible
-            let testQuestions = [];
-            let usedIndices = new Set();
+        // Every question in the pool must be reachable, so the tests partition the
+        // pool instead of sampling it: shuffle once, then deal without replacement.
+        const QUESTIONS_PER_TEST = 50;
+        const PASS_RATIO = 0.8;
 
-            for (let i = 0; i < 50; i++) {
-                let idx = Math.floor(Math.random() * allQuestions.length);
-                testQuestions.push({ ...allQuestions[idx] });
+        function passMark(testLength) {
+            return Math.ceil(testLength * PASS_RATIO);
+        }
+
+        function shuffled(arr) {
+            const a = arr.slice();
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        }
+
+        function buildTests() {
+            const pool = shuffled(allQuestions);
+            const testCount = Math.floor(pool.length / QUESTIONS_PER_TEST);
+            const tests = [];
+
+            for (let i = 0; i < testCount; i++) {
+                const start = i * QUESTIONS_PER_TEST;
+                // Last test absorbs the remainder so no question is left out.
+                const end = (i === testCount - 1) ? pool.length : start + QUESTIONS_PER_TEST;
+                tests.push({
+                    id: i + 1,
+                    name: `Test ${i + 1}`,
+                    questions: pool.slice(start, end)
+                });
             }
 
-            return testQuestions;
+            return tests;
+        }
+
+        // The full pool split across tests, every question used exactly once
+        const quizzes = buildTests();
+
+        function renderTestMenu() {
+            const grid = document.getElementById('testGrid');
+            grid.innerHTML = '';
+            quizzes.forEach(test => {
+                const btn = document.createElement('button');
+                btn.className = 'test-button';
+                btn.onclick = () => startTest(test.id);
+                btn.innerHTML =
+                    `<span class="number">${translate('testLabel')} ${test.id}</span>` +
+                    `<span>${test.questions.length} ${translate('questions')}</span>`;
+                grid.appendChild(btn);
+            });
         }
 
         function startTest(testNum) {
@@ -5216,8 +5230,8 @@
             document.getElementById('reviewScreen').classList.remove('active');
             document.getElementById('quizScreen').classList.add('active');
 
-            document.getElementById('testInfo').textContent = `${translate('testLabel')} ${testNum} - ${translate('question')} ${currentQuestionIndex + 1} ${translate('outOf')} 50`;
-            document.getElementById('totalQuestions').textContent = '50';
+            document.getElementById('testInfo').textContent = `${translate('testLabel')} ${testNum} - ${translate('question')} ${currentQuestionIndex + 1} ${translate('outOf')} ${quizzes[testNum - 1].questions.length}`;
+            document.getElementById('totalQuestions').textContent = String(quizzes[testNum - 1].questions.length);
             document.getElementById('backBtnQuiz').textContent = translate('backToMenu');
             document.getElementById('reviewBtn').textContent = translate('reviewAnswers');
 
@@ -5357,13 +5371,15 @@
         }
 
         function updateProgressBar() {
-            const progress = ((currentQuestionIndex + 1) / 50) * 100;
+            const progress = ((currentQuestionIndex + 1) / quizzes[currentTestId - 1].questions.length) * 100;
             document.getElementById('progressFill').style.width = progress + '%';
         }
 
         let lastCorrectCount = 0;
         let lastAccuracy = 0;
         let lastPassed = false;
+        let lastTotal = QUESTIONS_PER_TEST;
+        let lastRequired = passMark(QUESTIONS_PER_TEST);
 
         function showResults() {
             const test = quizzes[currentTestId - 1];
@@ -5376,8 +5392,11 @@
             });
 
             lastCorrectCount = correctCount;
-            lastAccuracy = Math.round((correctCount / 50) * 100);
-            lastPassed = correctCount >= 40; // 40 out of 50
+            const testLength = test.questions.length;
+            lastTotal = testLength;
+            lastRequired = passMark(testLength);
+            lastAccuracy = Math.round((correctCount / testLength) * 100);
+            lastPassed = correctCount >= lastRequired;
 
             updateResultsScreen();
 
@@ -5393,6 +5412,7 @@
             document.getElementById('scoreDisplay').textContent = lastCorrectCount;
             document.getElementById('correctCount').textContent = lastCorrectCount;
             document.getElementById('accuracyPercent').textContent = lastAccuracy + '%';
+            document.getElementById('outOfLabel').textContent = `${translate('outOf')} ${lastTotal}`;
 
             const resultMessage = document.getElementById('resultMessage');
             const resultDescription = document.getElementById('resultDescription');
@@ -5402,15 +5422,15 @@
                 resultMessage.classList.add('pass');
                 resultMessage.classList.remove('fail');
                 resultDescription.textContent = currentLanguage === 'mk'
-                    ? `Освоивте ${lastCorrectCount} од 50 (${lastAccuracy}%). Успешно го исполнивте условот за поминување!`
-                    : `You scored ${lastCorrectCount} out of 50 (${lastAccuracy}%). You have successfully met the passing requirement!`;
+                    ? `Освоивте ${lastCorrectCount} од ${lastTotal} (${lastAccuracy}%). Успешно го исполнивте условот за поминување!`
+                    : `You scored ${lastCorrectCount} out of ${lastTotal} (${lastAccuracy}%). You have successfully met the passing requirement!`;
             } else {
                 resultMessage.textContent = '✗ ' + translate('fail');
                 resultMessage.classList.add('fail');
                 resultMessage.classList.remove('pass');
                 resultDescription.textContent = currentLanguage === 'mk'
-                    ? `Освоивте ${lastCorrectCount} од 50 (${lastAccuracy}%). Потребни ви се 40 точни одговори за да поминете. Прегледајте ги грешните одговори и обидете се повторно.`
-                    : `You scored ${lastCorrectCount} out of 50 (${lastAccuracy}%). You need 40 correct answers to pass. Review the incorrect answers and try again.`;
+                    ? `Освоивте ${lastCorrectCount} од ${lastTotal} (${lastAccuracy}%). Потребни ви се ${lastRequired} точни одговори за да поминете. Прегледајте ги грешните одговори и обидете се повторно.`
+                    : `You scored ${lastCorrectCount} out of ${lastTotal} (${lastAccuracy}%). You need ${lastRequired} correct answers to pass. Review the incorrect answers and try again.`;
             }
         }
 
@@ -5470,6 +5490,9 @@
             document.getElementById('reviewScreen').classList.remove('active');
             document.getElementById('menuScreen').style.display = 'block';
         }
+
+        // Menu buttons and the header subtitle are generated from the pool.
+        updateLanguage();
     </script>
 </body>
 </html>
